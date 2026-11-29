@@ -1752,7 +1752,7 @@ impl Editor {
         let current_search_match = self.search_state.as_ref().and_then(|s| s.current_match);
 
         // 1. Text Area Rendering
-        let mut lines = Vec::new();
+        let mut lines = Vec::with_capacity(content_height);
         for i in 0..content_height {
             let line_idx = self.scroll_row + i;
             if line_idx < total_lines {
@@ -1760,8 +1760,13 @@ impl Editor {
                 let gutter_span = Span::styled(gutter_str, Style::default().fg(Color::DarkGray));
 
                 let line_rope = self.buffer.rope.line(line_idx);
-                let full_line_str = line_rope.to_string();
-                let full_line_trimmed = full_line_str.trim_end_matches(['\r', '\n']);
+                let full_line_str;
+                let full_line_trimmed = if let Some(s) = line_rope.as_str() {
+                    s.trim_end_matches(['\r', '\n'])
+                } else {
+                    full_line_str = line_rope.to_string();
+                    full_line_str.trim_end_matches(['\r', '\n'])
+                };
 
                 // シンタックスハイライト適用
                 let highlighted_spans =
@@ -1786,7 +1791,8 @@ impl Editor {
                 // 横スクロールに応じたスライス
                 let visible_spans = slice_spans(styled_spans, self.scroll_col, content_width);
 
-                let mut line_spans = vec![gutter_span];
+                let mut line_spans = Vec::with_capacity(1 + visible_spans.len());
+                line_spans.push(gutter_span);
                 line_spans.extend(visible_spans);
 
                 lines.push(Line::from(line_spans));
@@ -1807,13 +1813,8 @@ impl Editor {
             .buffer
             .path
             .as_ref()
-            .map(|p| {
-                p.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_string()
-            })
-            .unwrap_or_else(|| "[No Name]".into());
+            .map(|p| p.file_name().unwrap_or_default().to_string_lossy())
+            .unwrap_or_else(|| std::borrow::Cow::Borrowed("[No Name]"));
         let mod_flag = if self.buffer.is_modified { " *" } else { "" };
         let mark_flag = if self.selection.is_some() {
             " [Mark]"
@@ -1823,13 +1824,13 @@ impl Editor {
         let syntax_name = syntax_opt.map(|s| s.name.as_str()).unwrap_or("Plain Text");
 
         let status_left = format!(
-            " - {}{}{}{} [{}]",
-            file_name, mod_flag, mark_flag, "", syntax_name
+            " - {}{}{} [{}]",
+            file_name, mod_flag, mark_flag, syntax_name
         );
         let status_right = format!("Ln {}, Col {} ", self.cursor_row + 1, self.cursor_col + 1);
 
-        let pad_len =
-            (status_area.width as usize).saturating_sub(status_left.len() + status_right.len());
+        let pad_len = (status_area.width as usize)
+            .saturating_sub(status_left.chars().count() + status_right.chars().count());
         let status_text = format!("{}{:pad$}{}", status_left, "", status_right, pad = pad_len);
 
         let status_widget = Paragraph::new(status_text).style(
