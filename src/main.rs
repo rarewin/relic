@@ -51,6 +51,15 @@ fn setup_panic_hook() {
     }));
 }
 
+/// キーイベントを処理します。Windows等で長押し時に発生する `Repeat` も含めて処理対象とします。
+fn handle_event(editor: &mut Editor, event: Event) {
+    if let Event::Key(key) = event
+        && (key.kind == KeyEventKind::Press || key.kind == KeyEventKind::Repeat)
+    {
+        editor.handle_key_event(key);
+    }
+}
+
 /// アプリケーションのエントリポイント。
 ///
 /// コマンドライン引数からファイルパスを取得してバッファを初期化し、
@@ -95,11 +104,14 @@ fn main() -> io::Result<()> {
             break;
         }
 
-        if let Event::Key(key) = event::read()? {
-            // Only process KeyPress events (filter out KeyRelease / Repeat on Windows/newer crossterm)
-            if key.kind == KeyEventKind::Press {
-                editor.handle_key_event(key);
-            }
+        let first_event = event::read()?;
+        handle_event(&mut editor, first_event);
+
+        // Windows (ConPTY) 等でのキー長押し（オートリピート）時に描画が詰まるのを防ぐため、
+        // イベントキューに溜まっている後続のキーイベントを一気に消費・適用し、描画を1回にまとめる。
+        while !editor.should_quit && event::poll(std::time::Duration::from_millis(0))? {
+            let next_event = event::read()?;
+            handle_event(&mut editor, next_event);
         }
     }
 
